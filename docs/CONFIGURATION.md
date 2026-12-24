@@ -50,10 +50,11 @@ the stored value at launch, a reboot happened and the wipe runs once.
 
 ## Global shortcuts
 
-The three global hotkeys are user-rebindable from Settings → Global Shortcuts,
+The four global hotkeys are user-rebindable from Settings → Global Shortcuts,
 with a one-click **Restore defaults**. They're persisted as Tauri accelerator
-strings under `shortcut_open_popup`, `shortcut_copy_stack`, and
-`shortcut_paste_stack`. Full list & defaults: [SHORTCUTS.md](SHORTCUTS.md).
+strings under `shortcut_open_popup`, `shortcut_open_groups`,
+`shortcut_copy_stack`, and `shortcut_paste_stack`. Full list & defaults:
+[SHORTCUTS.md](SHORTCUTS.md).
 
 ## Storage locations
 

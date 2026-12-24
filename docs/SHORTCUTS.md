@@ -12,12 +12,17 @@ These are registered system-wide and are **rebindable** in
 | Action | Default (macOS) | Default (Win/Linux) | `app_meta` key |
 |--------|-----------------|---------------------|----------------|
 | Open quick popup | `⌥V` | `Alt+V` | `shortcut_open_popup` |
+| Open groups | `⌥G` | `Alt+G` | `shortcut_open_groups` |
 | Copy selection to stack (any app) | `⌘⇧C` | `Ctrl+Shift+C` | `shortcut_copy_stack` |
 | Paste next item from stack | `⌥⇧V` | `Alt+Shift+V` | `shortcut_paste_stack` |
 
 **Copy-to-stack** sends the OS copy command to the focused app, then enqueues the
 result. **Paste-next-from-stack** pastes the next queued item into the focused
 app. Together they let you collect several things and paste them in sequence.
+
+**Open groups** opens the quick popup straight onto your list of available
+groups (clips are hidden until you pick one). Type to filter groups, `Enter` to
+open one, and `Esc`/`Backspace` to go back to the list.
 
 ### Rebinding
 
@@ -54,6 +59,6 @@ Bindings are validated as Tauri accelerator strings (e.g.
 
 ## Notes
 
-- The in-app shortcuts above are currently fixed (not rebindable). Only the three
+- The in-app shortcuts above are currently fixed (not rebindable). Only the four
   **global** hotkeys are customizable today.
 - The Help dialog (in-app) always reflects your current global bindings.

@@ -39,6 +39,7 @@ export function combo(platform: string, ...parts: string[]): string {
 /** Named global shortcuts, formatted OS-natively, for use in inline UI hints. */
 export interface NamedShortcuts {
 	openPopup: string; // ⌥V   / Alt+V
+	openGroups: string; // ⌥G   / Alt+G
 	pasteStack: string; // ⌥⇧V  / Alt+Shift+V
 	addToStack: string; // ⌘S   / Ctrl+S       (in-app: selected history item)
 	copyToStack: string; // ⌘⇧C / Ctrl+Shift+C (global: live selection in any app)
@@ -48,6 +49,7 @@ export function getNamedShortcuts(platform: string): NamedShortcuts {
 	const k = getKeyLabels(platform);
 	return {
 		openPopup: combo(platform, k.alt, "V"),
+		openGroups: combo(platform, k.alt, "G"),
 		pasteStack: combo(platform, k.alt, k.shift, "V"),
 		addToStack: combo(platform, k.mod, "S"),
 		copyToStack: combo(platform, k.mod, k.shift, "C"),
@@ -68,6 +70,11 @@ export const SHORTCUT_ACTIONS: ShortcutActionMeta[] = [
 		id: "open_popup",
 		label: "Open quick popup",
 		description: "Show the quick-access popup from any app",
+	},
+	{
+		id: "open_groups",
+		label: "Open groups",
+		description: "Quick access to your available groups, from any app",
 	},
 	{
 		id: "copy_stack",
@@ -208,6 +215,7 @@ export function getShortcutSections(platform: string): ShortcutSection[] {
 			title: "Global",
 			items: [
 				{ label: "Open quick popup (anywhere)", keys: c(k.alt, "V") },
+				{ label: "Open groups (anywhere)", keys: c(k.alt, "G") },
 				{ label: "Copy selection to stack (any app)", keys: c(k.mod, k.shift, "C") },
 				{ label: "Paste next item from stack", keys: c(k.alt, k.shift, "V") },
 			],

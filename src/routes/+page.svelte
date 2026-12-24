@@ -232,6 +232,7 @@
   // the static defaults until the saved config has loaded).
   let globalLabels = $derived({
     open_popup: customShortcuts.open_popup ? prettyAccelerator(customShortcuts.open_popup, currentPlatform) : namedShortcuts.openPopup,
+    open_groups: customShortcuts.open_groups ? prettyAccelerator(customShortcuts.open_groups, currentPlatform) : namedShortcuts.openGroups,
     copy_stack: customShortcuts.copy_stack ? prettyAccelerator(customShortcuts.copy_stack, currentPlatform) : namedShortcuts.copyToStack,
     paste_stack: customShortcuts.paste_stack ? prettyAccelerator(customShortcuts.paste_stack, currentPlatform) : namedShortcuts.pasteStack,
   });
@@ -240,6 +241,7 @@
   let helpSections = $derived.by(() => {
     const overrides: Record<string, string> = {
       "Open quick popup (anywhere)": globalLabels.open_popup,
+      "Open groups (anywhere)": globalLabels.open_groups,
       "Copy selection to stack (any app)": globalLabels.copy_stack,
       "Paste next item from stack": globalLabels.paste_stack,
     };
@@ -1150,6 +1152,10 @@
                 <div class="flex items-center gap-3 p-3 bg-overlay/[0.03] rounded-xl border border-overlay/[0.05]">
                   <kbd class="kbd px-2 py-1 text-[10px] shrink-0">{globalLabels.open_popup}</kbd>
                   <span class="text-[11px] text-fg/30">Open quick popup anywhere</span>
+                </div>
+                <div class="flex items-center gap-3 p-3 bg-overlay/[0.03] rounded-xl border border-overlay/[0.05]">
+                  <kbd class="kbd px-2 py-1 text-[10px] shrink-0">{globalLabels.open_groups}</kbd>
+                  <span class="text-[11px] text-fg/30">Quick access to your groups anywhere</span>
                 </div>
                 <div class="flex items-center gap-3 p-3 bg-overlay/[0.03] rounded-xl border border-overlay/[0.05]">
                   <kbd class="kbd px-2 py-1 text-[10px] shrink-0">{modKey}+1-9</kbd>

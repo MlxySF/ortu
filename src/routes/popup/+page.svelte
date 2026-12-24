@@ -30,6 +30,9 @@
   );
 
   let currentCategory = $state<string | null>(null);
+  // Groups-only mode, entered via the "Open groups" global shortcut: the popup
+  // lists your available groups instead of clips until one is picked.
+  let showGroupsOnly = $state(false);
   let showGroupSelector = $state<number | null>(null);
   let newGroupName = $state("");
   let thumbCache = $state<Record<number, string>>({}); // image id → data URL
@@ -77,6 +80,7 @@
     catch { stackCount = 0; }
   }
   async function addToStack(item: ClipboardItem) {
+    if (!item) return;
     try { await invoke("stack_add", { id: item.id }); showToast("Added to paste stack", "success"); }
     catch (e) { showToast(String(e), "error"); }
   }
@@ -109,10 +113,18 @@
   const LONG_CONTENT_PREVIEW_THRESHOLD = 140;
 
   let filteredCategories = $derived(
-    currentCategory || !searchQuery.trim()
+    currentCategory
       ? []
-      : categories.filter(c => c.toLowerCase().includes(searchQuery.toLowerCase()))
+      : showGroupsOnly
+        ? categories.filter(c => c.toLowerCase().includes(searchQuery.trim().toLowerCase()))
+        : searchQuery.trim()
+          ? categories.filter(c => c.toLowerCase().includes(searchQuery.toLowerCase()))
+          : []
   );
+
+  // Clips are hidden while browsing the groups list (groups mode, no group picked yet).
+  let visibleHistory = $derived(showGroupsOnly && !currentCategory ? [] : history);
+  let totalItems = $derived(visibleHistory.length + filteredCategories.length);
 
   async function loadData() {
     try {
@@ -125,9 +137,19 @@
       categories = catData;
       loadThumbnails(historyData);
       loadStackCount();
-      const total = history.length + (currentCategory ? 0 : filteredCategories.length);
+      const total = totalItems;
       if (selectedIndex >= total) selectedIndex = Math.max(0, total - 1);
     } catch (e) { console.error("Failed to load data:", e); }
+  }
+
+  // Consumes the view requested by a global shortcut ("groups" / "clips", see
+  // PopupView in lib.rs). One-shot on the backend, so calling this on both
+  // mount and focus is safe — whichever runs first applies it.
+  async function applyPendingPopupView(): Promise<void> {
+    try {
+      const view = (await invoke("get_popup_view")) as string | null;
+      if (view) showGroupsOnly = view === "groups";
+    } catch { /* no pending view */ }
   }
 
   async function copyAndPaste(item: ClipboardItem) {
@@ -170,24 +192,26 @@
     const num = parseInt(e.key);
     if (!isNaN(num) && num >= 1 && num <= 9 && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
-      const item = history[num - 1];
-      if (item) { selectedIndex = (currentCategory ? 0 : filteredCategories.length) + (num - 1); copyAndPaste(item); }
+      // No clips are shown at the groups list, so there is nothing to quick-copy there.
+      if (!(showGroupsOnly && !currentCategory)) {
+        const item = visibleHistory[num - 1];
+        if (item) { selectedIndex = (currentCategory ? 0 : filteredCategories.length) + (num - 1); copyAndPaste(item); }
+      }
       return;
     }
 
     if (e.key === "Escape") {
       if (showGroupSelector !== null) { showGroupSelector = null; }
-      else if (currentCategory) { currentCategory = null; }
+      // Back to the groups list (groups mode) or the clip list (regular mode).
+      else if (currentCategory) { currentCategory = null; searchQuery = ""; selectedIndex = 0; }
       else { hoverPreview = null; invoke("close_window", { label: "popup" }); }
     } else if (e.key === "ArrowDown") {
       e.preventDefault();
-      const total = history.length + (currentCategory ? 0 : filteredCategories.length);
-      selectedIndex = (selectedIndex + 1) % (total || 1);
+      selectedIndex = (selectedIndex + 1) % (totalItems || 1);
       scrollIntoView();
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      const total = history.length + (currentCategory ? 0 : filteredCategories.length);
-      selectedIndex = (selectedIndex - 1 + (total || 1)) % (total || 1);
+      selectedIndex = (selectedIndex - 1 + (totalItems || 1)) % (totalItems || 1);
       scrollIntoView();
     } else if (e.key === "Enter") {
       const catsCount = currentCategory ? 0 : filteredCategories.length;
@@ -195,24 +219,24 @@
         currentCategory = filteredCategories[selectedIndex];
         searchQuery = ""; selectedIndex = 0;
       } else {
-        const item = history[selectedIndex - catsCount];
+        const item = visibleHistory[selectedIndex - catsCount];
         if (item) copyAndPaste(item);
       }
     } else if (e.key === "Backspace" && searchQuery === "" && currentCategory) {
-      currentCategory = null;
+      currentCategory = null; selectedIndex = 0;
     } else if (e.key === "Delete" || (e.metaKey && e.key === "Backspace")) {
       const catsCount = currentCategory ? 0 : filteredCategories.length;
-      const item = history[selectedIndex - catsCount];
+      const item = visibleHistory[selectedIndex - catsCount];
       if (item) deleteItem(item);
     } else if (e.key === "p" && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
       const catsCount = currentCategory ? 0 : filteredCategories.length;
-      const item = history[selectedIndex - catsCount];
+      const item = visibleHistory[selectedIndex - catsCount];
       if (item) togglePermanent(item);
     } else if (e.key === "s" && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
       const catsCount = currentCategory ? 0 : filteredCategories.length;
-      const item = history[selectedIndex - catsCount];
+      const item = visibleHistory[selectedIndex - catsCount];
       if (item) addToStack(item);
     }
   }
@@ -281,9 +305,13 @@
       try {
         try { currentPlatform = await platform(); } catch { /* keep default */ }
         try { customShortcuts = (await invoke("get_shortcuts")) as Record<string, string>; } catch { /* defaults */ }
+        // First creation: the shortcut that opened us may have fired before
+        // any listener existed, so pick up its requested view now.
+        await applyPendingPopupView();
         void loadUpdateNotice(); // fire-and-forget: opening the popup must never wait on the network
-        const unFocus = await listen("tauri://focus", () => {
+        const unFocus = await listen("tauri://focus", async () => {
           applyTheme(getStoredTheme()); // pick up theme changes made in the main window
+          await applyPendingPopupView();
           currentCategory = null; searchQuery = ""; selectedIndex = 0; hoverPreview = null;
           loadData();
           void loadUpdateNotice(); // picks up a check the main window already paid for
@@ -292,9 +320,17 @@
             container?.scrollTo({ top: 0, behavior: "instant" });
           });
         });
+        // Live switch (e.g. "Open groups" pressed while the popup is already
+        // visible): jump straight to the requested view.
+        const unView = await listen<string>("popup-view", (event) => {
+          showGroupsOnly = event.payload === "groups";
+          currentCategory = null; searchQuery = ""; selectedIndex = 0; hoverPreview = null; showGroupSelector = null;
+          loadData();
+          tick().then(() => searchInput?.focus());
+        });
         const unClipboard = await listen("clipboard-updated", async () => { await loadData(); });
         const unStack = await listen("stack-updated", async () => { await loadStackCount(); });
-        return () => { unFocus(); unClipboard(); unStack(); };
+        return () => { unFocus(); unView(); unClipboard(); unStack(); };
       } catch (err) { console.error("Failed to setup listeners:", err); return () => {}; }
     };
 
@@ -333,11 +369,24 @@
     {#if currentCategory}
       <!-- Breadcrumb chip -->
       <button
-        onclick={() => (currentCategory = null)}
+        onclick={() => { currentCategory = null; selectedIndex = 0; }}
         class="flex items-center gap-1.5 shrink-0 h-6 px-2.5 rounded-full bg-[#AEB291]/[0.12] border border-[#AEB291]/[0.2] text-[11px] font-medium text-[#AEB291] hover:bg-[#AEB291]/[0.18] transition-colors"
       >
         <svg xmlns="http://www.w3.org/2000/svg" width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="15 18 9 12 15 6"/></svg>
         {currentCategory}
+      </button>
+      <div class="w-px h-4 bg-overlay/[0.08] shrink-0"></div>
+    {:else if showGroupsOnly}
+      <!-- Groups-mode chip: click to clear the group filter -->
+      <button
+        onclick={() => { searchQuery = ""; selectedIndex = 0; }}
+        title="Show all groups"
+        class="flex items-center gap-1.5 shrink-0 h-6 px-2.5 rounded-full bg-[#FF8A3D]/[0.12] border border-[#FF8A3D]/[0.2] text-[11px] font-medium text-[#FF8A3D] hover:bg-[#FF8A3D]/[0.18] transition-colors"
+      >
+        <svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+        </svg>
+        Groups
       </button>
       <div class="w-px h-4 bg-overlay/[0.08] shrink-0"></div>
     {:else}
@@ -351,7 +400,7 @@
       type="text"
       bind:this={searchInput}
       bind:value={searchQuery}
-      placeholder={currentCategory ? `Search in ${currentCategory}…` : "Search history, groups…"}
+      placeholder={currentCategory ? `Search in ${currentCategory}…` : showGroupsOnly ? "Search groups…" : "Search history, groups…"}
       class="flex-1 bg-transparent text-[14px] text-fg/75 focus:outline-none placeholder:text-fg/18 py-3"
     />
 
@@ -396,12 +445,15 @@
 
     <!-- Group suggestions (while searching without category filter) -->
     {#if !currentCategory}
+      {#if showGroupsOnly}
+        <p class="px-3 pt-2 pb-1 text-[9px] font-semibold uppercase tracking-[0.12em] text-fg/25">Your groups</p>
+      {/if}
       {#each filteredCategories as cat, i}
         <div
           class="relative flex items-center justify-between px-3 py-2 rounded-xl cursor-default transition-all duration-75
             {i === selectedIndex ? 'bg-overlay/[0.07]' : 'hover:bg-overlay/[0.04]'}"
-          onclick={() => { currentCategory = cat; searchQuery = ""; }}
-          onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); currentCategory = cat; searchQuery = ""; } }}
+          onclick={() => { currentCategory = cat; searchQuery = ""; selectedIndex = 0; }}
+          onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); currentCategory = cat; searchQuery = ""; selectedIndex = 0; } }}
           role="button" tabindex="0" data-index={i}
         >
           {#if i === selectedIndex}
@@ -421,7 +473,7 @@
     {/if}
 
     <!-- Clip items -->
-    {#each history as item, i}
+    {#each visibleHistory as item, i}
       {@const idx = i + (currentCategory ? 0 : filteredCategories.length)}
       {@const isSelected = idx === selectedIndex}
       {@const itemUrl = (() => { try { if (!item.raw_content.trim().startsWith('http')) return null; return new URL(item.raw_content.trim()).hostname.replace(/^www\./, ''); } catch { return null; } })()}
@@ -546,14 +598,14 @@
     {/each}
 
     <!-- Empty state -->
-    {#if history.length === 0 && filteredCategories.length === 0}
+    {#if visibleHistory.length === 0 && filteredCategories.length === 0}
       <div class="flex flex-col items-center justify-center py-10 text-center">
         <div class="w-10 h-10 rounded-2xl bg-overlay/[0.03] border border-overlay/[0.05] flex items-center justify-center mb-3 text-fg/15">
           <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
             <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
           </svg>
         </div>
-        <p class="text-[12px] text-fg/25">{searchQuery ? "No results" : "Nothing here yet"}</p>
+        <p class="text-[12px] text-fg/25">{showGroupsOnly && !currentCategory ? (categories.length === 0 ? "No groups yet — create one in the main window" : "No groups match your search") : searchQuery ? "No results" : "Nothing here yet"}</p>
       </div>
     {/if}
   </div>
@@ -597,12 +649,12 @@
   <!-- ── Status bar ────────────────────────────────── -->
   <div class="px-4 py-2 border-t border-overlay/[0.05] bg-app/[0.4] flex justify-between items-center shrink-0">
     <span class="text-[9px] font-medium text-fg/20 tracking-wide">
-      {history.length} clips{currentCategory ? ` in ${currentCategory}` : categories.length > 0 ? ` · ${categories.length} groups` : ""}
+      {currentCategory ? `${history.length} clips in ${currentCategory}` : showGroupsOnly ? `${filteredCategories.length} group${filteredCategories.length === 1 ? "" : "s"}` : `${history.length} clips${categories.length > 0 ? ` · ${categories.length} groups` : ""}`}
     </span>
     <div class="flex items-center gap-3">
       <span class="text-[9px] text-fg/35 flex items-center gap-1">
         <kbd class="kbd px-1 py-0.5 text-[8px]">↵</kbd>
-        paste
+        {showGroupsOnly && !currentCategory ? "open" : "paste"}
       </span>
       <span class="text-[9px] text-fg/35 flex items-center gap-1">
         <kbd class="kbd px-1 py-0.5 text-[8px]">esc</kbd>

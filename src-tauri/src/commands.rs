@@ -565,6 +565,16 @@ pub fn get_shortcuts(app: AppHandle) -> Result<HashMap<String, String>, String> 
     Ok(out)
 }
 
+/// Takes the popup view requested by a global shortcut ("groups" / "clips"),
+/// if any. One-shot: the pending value is cleared, so a later plain popup
+/// open doesn't re-apply a stale request.
+#[tauri::command]
+pub fn get_popup_view(app: AppHandle) -> Result<Option<String>, String> {
+    let state = app.state::<crate::PopupView>();
+    let mut guard = state.0.lock().map_err(|e| e.to_string())?;
+    Ok(guard.take())
+}
+
 /// Built-in default accelerators, for the "restore defaults" UI.
 #[tauri::command]
 pub fn get_default_shortcuts() -> Result<HashMap<String, String>, String> {

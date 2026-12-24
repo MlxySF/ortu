@@ -111,6 +111,7 @@ documented in the **[Code Signing Policy](docs/CODE_SIGNING_POLICY.md)**.
 | Action | macOS | Windows / Linux |
 |--------|-------|-----------------|
 | Open quick popup | `⌥V` | `Alt+V` |
+| Open groups | `⌥G` | `Alt+G` |
 | Copy selection to stack (any app) | `⌘⇧C` | `Ctrl+Shift+C` |
 | Paste next item from stack | `⌥⇧V` | `Alt+Shift+V` |
 | Quick copy by position | `⌘1–9` | `Ctrl+1–9` |

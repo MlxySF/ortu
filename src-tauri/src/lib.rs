@@ -47,6 +47,14 @@ use std::os::raw::c_char;
 
 pub struct PopupPasteTarget(pub Mutex<Option<String>>);
 
+/// Which view the popup should open in ("groups" for quick access to your
+/// groups, "clips" for the regular history list). Set by the global shortcuts
+/// and consumed (taken) by the frontend via `get_popup_view` when the popup
+/// mounts/gains focus — this covers first creation, where the window's event
+/// listener may not be registered yet when the shortcut fires. An already
+/// loaded popup is also switched immediately via a `popup-view` event.
+pub struct PopupView(pub Mutex<Option<String>>);
+
 /// Ordered queue of history item ids for the paste stack (multi-paste).
 pub struct PasteStack(pub Mutex<Vec<i64>>);
 
@@ -64,7 +72,8 @@ pub struct TitlebarDark(pub Mutex<bool>);
 pub struct CapturePaused(pub Arc<AtomicBool>);
 
 /// The user-rebindable global shortcut actions.
-pub const SHORTCUT_ACTIONS: [&str; 3] = ["open_popup", "copy_stack", "paste_stack"];
+pub const SHORTCUT_ACTIONS: [&str; 4] =
+    ["open_popup", "copy_stack", "paste_stack", "open_groups"];
 
 /// Default accelerator for an action (Tauri accelerator syntax;
 /// "CommandOrControl" → Cmd on macOS, Ctrl elsewhere).
@@ -73,6 +82,7 @@ pub fn default_accelerator(action: &str) -> &'static str {
         "open_popup" => "Alt+V",
         "copy_stack" => "CommandOrControl+Shift+C",
         "paste_stack" => "Alt+Shift+V",
+        "open_groups" => "Alt+G",
         _ => "",
     }
 }
@@ -171,6 +181,7 @@ pub fn run() {
 
                     match action.as_deref() {
                         Some("open_popup") => toggle_popup(app),
+                        Some("open_groups") => open_groups_popup(app),
                         Some("paste_stack") => {
                             // Paste the next item from the paste stack into the
                             // current frontmost app.
@@ -233,6 +244,7 @@ pub fn run() {
             let _ = db.prune_expired();
             app.manage(db);
             app.manage(PopupPasteTarget(Mutex::new(None)));
+            app.manage(PopupView(Mutex::new(None)));
             app.manage(PasteStack(Mutex::new(Vec::new())));
             app.manage(ShortcutMap(Mutex::new(HashMap::new())));
             app.manage(TitlebarDark(Mutex::new(true)));
@@ -360,6 +372,7 @@ pub fn run() {
             commands::get_file_thumbnail,
             commands::set_item_sensitive,
             commands::reveal_item,
+            commands::get_popup_view,
             commands::get_setting,
             commands::set_setting,
             commands::get_shortcuts,
@@ -676,10 +689,38 @@ fn ensure_popup_window(app: &tauri::AppHandle) -> Option<tauri::WebviewWindow> {
     Some(window)
 }
 
+/// Records which view the popup should open in (consumed one-shot by the
+/// frontend on mount/focus) and, if the popup is already loaded, switches it
+/// immediately via the `popup-view` event.
+fn request_popup_view(app: &tauri::AppHandle, window: &tauri::WebviewWindow, view: &str) {
+    if let Some(state) = app.try_state::<PopupView>() {
+        if let Ok(mut guard) = state.0.lock() {
+            *guard = Some(view.to_string());
+        }
+    }
+    let _ = window.emit("popup-view", view);
+}
+
 fn toggle_popup(app: &tauri::AppHandle) {
     if let Some(window) = ensure_popup_window(app) {
         if window.is_visible().unwrap_or(false) {
             let _ = window.hide();
+        } else {
+            request_popup_view(app, &window, "clips");
+            show_popup(app);
+        }
+    }
+}
+
+/// Opens the popup straight into the groups list (quick access to your
+/// available groups, without the clip history). Selecting a group there
+/// drills into that group's clips; `Esc`/`Backspace` returns to the list.
+fn open_groups_popup(app: &tauri::AppHandle) {
+    if let Some(window) = ensure_popup_window(app) {
+        request_popup_view(app, &window, "groups");
+        if window.is_visible().unwrap_or(false) {
+            // Already open (e.g. browsing clips): switch in place.
+            let _ = window.set_focus();
         } else {
             show_popup(app);
         }
