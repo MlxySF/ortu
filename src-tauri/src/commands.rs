@@ -565,7 +565,7 @@ pub fn get_shortcuts(app: AppHandle) -> Result<HashMap<String, String>, String> 
     Ok(out)
 }
 
-/// Takes the popup view requested by a global shortcut ("groups" / "clips"),
+/// Takes the popup view requested by a global shortcut ("groups" / "clips" / "group:<name>"),
 /// if any. One-shot: the pending value is cleared, so a later plain popup
 /// open doesn't re-apply a stale request.
 #[tauri::command]

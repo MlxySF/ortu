@@ -1244,6 +1244,41 @@ impl ClipboardDB {
         Ok(categories)
     }
 
+    /// Whether a group (system or user) with this name exists. Built-in
+    /// content groups always count, even before any clip is classified.
+    pub fn group_exists(&self, name: &str) -> Result<bool> {
+        let name = name.trim();
+        let lower = name.to_lowercase();
+        if ["text", "images", "files", "url", "urls", "dev", "code"].contains(&lower.as_str()) {
+            return Ok(true);
+        }
+        let conn = self.conn.lock().map_err(|_| rusqlite::Error::InvalidQuery)?;
+        let exists: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM groups WHERE name = ?1)",
+            params![name],
+            |row| row.get(0),
+        )?;
+        Ok(exists)
+    }
+
+    /// Name of the group holding the most recently captured clip, if any.
+    pub fn most_recent_group(&self) -> Result<Option<String>> {
+        let conn = self.conn.lock().map_err(|_| rusqlite::Error::InvalidQuery)?;
+        let mut stmt = conn.prepare(
+            "SELECT g.name
+             FROM history h
+             JOIN item_groups ig ON ig.item_id = h.id
+             JOIN groups g ON g.id = ig.group_id
+             ORDER BY h.created_at DESC, h.id DESC
+             LIMIT 1",
+        )?;
+        let mut rows = stmt.query([])?;
+        match rows.next()? {
+            Some(row) => Ok(Some(row.get(0)?)),
+            None => Ok(None),
+        }
+    }
+
     pub fn list_snippets(&self) -> Result<Vec<Snippet>> {
         let conn = self.conn.lock().map_err(|_| rusqlite::Error::InvalidQuery)?;
         let mut stmt = conn.prepare(

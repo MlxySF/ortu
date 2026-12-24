@@ -30,9 +30,13 @@
   );
 
   let currentCategory = $state<string | null>(null);
-  // Groups-only mode, entered via the "Open groups" global shortcut: the popup
-  // lists your available groups instead of clips until one is picked.
+  // Groups mode, entered via the "Open groups" global shortcut: the popup
+  // opens straight into the pointed group's clips; the groups list is one
+  // Esc/Backspace away.
   let showGroupsOnly = $state(false);
+  // Timestamp of the last live "popup-view" event: lets the focus handler
+  // avoid overriding a view that was already applied via the event.
+  let lastLiveViewAt = 0;
   let showGroupSelector = $state<number | null>(null);
   let newGroupName = $state("");
   let thumbCache = $state<Record<number, string>>({}); // image id → data URL
@@ -142,14 +146,45 @@
     } catch (e) { console.error("Failed to load data:", e); }
   }
 
-  // Consumes the view requested by a global shortcut ("groups" / "clips", see
-  // PopupView in lib.rs). One-shot on the backend, so calling this on both
-  // mount and focus is safe — whichever runs first applies it.
-  async function applyPendingPopupView(): Promise<void> {
+  // Remembers the pointed group so the "Open groups" shortcut can jump
+  // straight back into it next time (see resolve_open_group in lib.rs).
+  function rememberGroup(name: string) {
+    void invoke("set_setting", { key: "last_opened_group", value: name }).catch(() => {});
+  }
+
+  // Drills into a group's clips and remembers it as the pointed group.
+  function openGroup(name: string) {
+    currentCategory = name;
+    searchQuery = "";
+    selectedIndex = 0;
+    rememberGroup(name);
+  }
+
+  // Applies a shortcut-requested view: "clips" (regular history), "groups"
+  // (the groups list), or "group:<name>" (straight into that group's clips).
+  function applyPopupView(view: string) {
+    lastLiveViewAt = Date.now();
+    if (view.startsWith("group:")) {
+      showGroupsOnly = true;
+      currentCategory = view.slice("group:".length) || null;
+    } else {
+      showGroupsOnly = view === "groups";
+      currentCategory = null;
+    }
+    searchQuery = "";
+    selectedIndex = 0;
+    hoverPreview = null;
+  }
+
+  // Consumes the view requested by a global shortcut (see PopupView in
+  // lib.rs). One-shot on the backend, so calling this on both mount and
+  // focus is safe — whichever runs first applies it. Returns the raw view
+  // (or null); callers decide how to apply it.
+  async function consumePendingPopupView(): Promise<string | null> {
     try {
-      const view = (await invoke("get_popup_view")) as string | null;
-      if (view) showGroupsOnly = view === "groups";
+      return (await invoke("get_popup_view")) as string | null;
     } catch { /* no pending view */ }
+    return null;
   }
 
   async function copyAndPaste(item: ClipboardItem) {
@@ -216,8 +251,7 @@
     } else if (e.key === "Enter") {
       const catsCount = currentCategory ? 0 : filteredCategories.length;
       if (selectedIndex < catsCount) {
-        currentCategory = filteredCategories[selectedIndex];
-        searchQuery = ""; selectedIndex = 0;
+        openGroup(filteredCategories[selectedIndex]);
       } else {
         const item = visibleHistory[selectedIndex - catsCount];
         if (item) copyAndPaste(item);
@@ -307,12 +341,23 @@
         try { customShortcuts = (await invoke("get_shortcuts")) as Record<string, string>; } catch { /* defaults */ }
         // First creation: the shortcut that opened us may have fired before
         // any listener existed, so pick up its requested view now.
-        await applyPendingPopupView();
+        const pendingView = await consumePendingPopupView();
+        if (pendingView) applyPopupView(pendingView);
         void loadUpdateNotice(); // fire-and-forget: opening the popup must never wait on the network
         const unFocus = await listen("tauri://focus", async () => {
           applyTheme(getStoredTheme()); // pick up theme changes made in the main window
-          await applyPendingPopupView();
-          currentCategory = null; searchQuery = ""; selectedIndex = 0; hoverPreview = null;
+          const view = await consumePendingPopupView();
+          const liveRecent = Date.now() - lastLiveViewAt < 1000;
+          if (view && !liveRecent) {
+            applyPopupView(view);
+          } else if (!view && !liveRecent) {
+            // No shortcut view pending: reset to the top-level list (clips,
+            // or the groups list when already in groups mode).
+            currentCategory = null; searchQuery = ""; selectedIndex = 0;
+          }
+          // (liveRecent: the popup-view event already applied the view —
+          // possibly opening the pointed group — so don't override it.)
+          hoverPreview = null;
           loadData();
           void loadUpdateNotice(); // picks up a check the main window already paid for
           tick().then(() => {
@@ -323,8 +368,17 @@
         // Live switch (e.g. "Open groups" pressed while the popup is already
         // visible): jump straight to the requested view.
         const unView = await listen<string>("popup-view", (event) => {
-          showGroupsOnly = event.payload === "groups";
-          currentCategory = null; searchQuery = ""; selectedIndex = 0; hoverPreview = null; showGroupSelector = null;
+          lastLiveViewAt = Date.now();
+          const view = event.payload;
+          // Already browsing the groups list: open the pointed (highlighted)
+          // group instead of the remembered target.
+          const pointed = showGroupsOnly && !currentCategory ? filteredCategories[selectedIndex] : undefined;
+          if (view.startsWith("group:") && pointed) {
+            openGroup(pointed);
+          } else {
+            applyPopupView(view);
+          }
+          showGroupSelector = null;
           loadData();
           tick().then(() => searchInput?.focus());
         });
@@ -452,8 +506,8 @@
         <div
           class="relative flex items-center justify-between px-3 py-2 rounded-xl cursor-default transition-all duration-75
             {i === selectedIndex ? 'bg-overlay/[0.07]' : 'hover:bg-overlay/[0.04]'}"
-          onclick={() => { currentCategory = cat; searchQuery = ""; selectedIndex = 0; }}
-          onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); currentCategory = cat; searchQuery = ""; selectedIndex = 0; } }}
+          onclick={() => openGroup(cat)}
+          onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openGroup(cat); } }}
           role="button" tabindex="0" data-index={i}
         >
           {#if i === selectedIndex}

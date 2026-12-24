@@ -47,8 +47,9 @@ use std::os::raw::c_char;
 
 pub struct PopupPasteTarget(pub Mutex<Option<String>>);
 
-/// Which view the popup should open in ("groups" for quick access to your
-/// groups, "clips" for the regular history list). Set by the global shortcuts
+/// Which view the popup should open in ("clips" for the regular history list,
+/// "groups" for the groups list, or "group:<name>" to jump straight into that
+/// group's clips). Set by the global shortcuts
 /// and consumed (taken) by the frontend via `get_popup_view` when the popup
 /// mounts/gains focus — this covers first creation, where the window's event
 /// listener may not be registered yet when the shortcut fires. An already
@@ -712,12 +713,31 @@ fn toggle_popup(app: &tauri::AppHandle) {
     }
 }
 
-/// Opens the popup straight into the groups list (quick access to your
-/// available groups, without the clip history). Selecting a group there
-/// drills into that group's clips; `Esc`/`Backspace` returns to the list.
+/// The group the "Open groups" shortcut should jump straight into: the last
+/// group pointed at in the main window or popup (persisted as
+/// `last_opened_group`), else the most recently active group.
+fn resolve_open_group(app: &tauri::AppHandle) -> Option<String> {
+    let db = app.try_state::<ClipboardDB>()?;
+    if let Ok(Some(name)) = db.get_setting("last_opened_group") {
+        let name = name.trim().to_string();
+        if !name.is_empty() && db.group_exists(&name).unwrap_or(false) {
+            return Some(name);
+        }
+    }
+    db.most_recent_group().ok().flatten()
+}
+
+/// Opens the popup straight into the pointed group's clips — quick access
+/// without re-picking the group. Falls back to the groups list only when
+/// there are no groups yet. `Esc`/`Backspace` inside the group returns to
+/// the groups list.
 fn open_groups_popup(app: &tauri::AppHandle) {
     if let Some(window) = ensure_popup_window(app) {
-        request_popup_view(app, &window, "groups");
+        let view = match resolve_open_group(app) {
+            Some(name) => format!("group:{name}"),
+            None => "groups".to_string(),
+        };
+        request_popup_view(app, &window, &view);
         if window.is_visible().unwrap_or(false) {
             // Already open (e.g. browsing clips): switch in place.
             let _ = window.set_focus();

@@ -74,7 +74,7 @@ export const SHORTCUT_ACTIONS: ShortcutActionMeta[] = [
 	{
 		id: "open_groups",
 		label: "Open groups",
-		description: "Quick access to your available groups, from any app",
+		description: "Jump straight to your current group's clips, from any app",
 	},
 	{
 		id: "copy_stack",

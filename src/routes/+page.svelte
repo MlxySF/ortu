@@ -723,6 +723,14 @@
     return () => clearTimeout(t);
   });
 
+  // Remember the pointed group so the global "Open groups" shortcut can jump
+  // straight into its clips from any app (see resolve_open_group in lib.rs).
+  $effect(() => {
+    if (selectedGroup) {
+      void invoke("set_setting", { key: "last_opened_group", value: selectedGroup }).catch(() => {});
+    }
+  });
+
   // Coalesces bursts of clipboard captures into a single reload.
   let reloadTimer: ReturnType<typeof setTimeout> | null = null;
   function scheduleReload() {
@@ -1155,7 +1163,7 @@
                 </div>
                 <div class="flex items-center gap-3 p-3 bg-overlay/[0.03] rounded-xl border border-overlay/[0.05]">
                   <kbd class="kbd px-2 py-1 text-[10px] shrink-0">{globalLabels.open_groups}</kbd>
-                  <span class="text-[11px] text-fg/30">Quick access to your groups anywhere</span>
+                  <span class="text-[11px] text-fg/30">Jump to your current group's clips anywhere</span>
                 </div>
                 <div class="flex items-center gap-3 p-3 bg-overlay/[0.03] rounded-xl border border-overlay/[0.05]">
                   <kbd class="kbd px-2 py-1 text-[10px] shrink-0">{modKey}+1-9</kbd>

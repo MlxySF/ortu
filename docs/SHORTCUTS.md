@@ -20,9 +20,11 @@ These are registered system-wide and are **rebindable** in
 result. **Paste-next-from-stack** pastes the next queued item into the focused
 app. Together they let you collect several things and paste them in sequence.
 
-**Open groups** opens the quick popup straight onto your list of available
-groups (clips are hidden until you pick one). Type to filter groups, `Enter` to
-open one, and `Esc`/`Backspace` to go back to the list.
+**Open groups** opens the quick popup straight into your current group's clips
+— the last group you pointed at in the main window or popup (falling back to
+your most recently active group). No re-selecting: `Esc`/`Backspace` returns
+to the groups list, where you can type to filter, arrow to a group, and press
+`Enter` (or the shortcut again) to jump into it.
 
 ### Rebinding
 
