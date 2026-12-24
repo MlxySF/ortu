@@ -14,6 +14,7 @@ SQLite database — there are no external config files to edit by hand.
 | Pause capture (header pill) | `capture_paused` | `0` \| `1` | `0` (capturing) |
 | Keep history for | `retention_days` | `reboot` \| `0` \| `7` \| `30` \| `90` | `reboot` |
 | Max items | `retention_max_items` | `0` (unlimited) \| `500` \| `1000` \| `5000` | `0` |
+| Keep order in groups when selecting | `keep_group_order` | `0` \| `1` | `0` (off) |
 | Global shortcuts | `shortcut_<action>` | Tauri accelerator string | see [SHORTCUTS.md](SHORTCUTS.md) |
 
 > Keys not listed here (e.g. `boot_session_id`, `fts_built`) are internal
@@ -33,6 +34,12 @@ In every mode, **pinned items and items in a user group are always kept** — on
 
 The **Max items** cap independently limits how many ungrouped & unpinned items
 are retained, keeping the newest.
+
+**Keep order in groups when selecting** (`keep_group_order`): normally,
+selecting a clip (copying/pasting it) moves it to the top, since it becomes
+the most recently used item. When this is on, clips that belong to a user
+group keep their position instead — grouped clips are never bumped — while
+ungrouped clips still move up as usual.
 
 How "on reboot" is detected: the app records the OS boot time. If it differs from
 the stored value at launch, a reboot happened and the wipe runs once.

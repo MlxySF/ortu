@@ -616,6 +616,20 @@ impl ClipboardDB {
         self.insert_item_with_groups(content_type, content, primary, groups, true, is_sensitive)
     }
 
+    /// Whether the item belongs to at least one user (non-system) group.
+    fn item_in_user_group(tx: &rusqlite::Transaction<'_>, item_id: i64) -> Result<bool> {
+        tx.query_row(
+            "SELECT EXISTS(
+                 SELECT 1
+                 FROM item_groups ig
+                 JOIN groups g ON g.id = ig.group_id
+                 WHERE ig.item_id = ?1 AND g.is_system = 0
+             )",
+            params![item_id],
+            |row| row.get(0),
+        )
+    }
+
     fn insert_item_with_groups(
         &self,
         content_type: &str,
@@ -637,15 +651,35 @@ impl ClipboardDB {
             .ok();
 
         let item_id = if let Some(id) = existing_item_id {
-            tx.execute(
-                "UPDATE history
-                 SET created_at = CURRENT_TIMESTAMP,
-                     category = COALESCE(?1, category),
-                     content_type = ?2,
-                     is_sensitive = ?3
-                 WHERE id = ?4",
-                params![primary_category, content_type, is_sensitive, id],
-            )?;
+            // Re-capturing existing content normally bumps it to the top —
+            // that's also what happens when a clip is selected in the app
+            // (picked clips are re-copied to the clipboard and re-captured).
+            // With `keep_group_order` on, clips belonging to a user group
+            // keep their position instead: groups are curated collections,
+            // not recency-sorted lists.
+            let keep_order =
+                Self::get_meta_value(&tx, "keep_group_order")?.as_deref() == Some("1")
+                    && Self::item_in_user_group(&tx, id)?;
+            if keep_order {
+                tx.execute(
+                    "UPDATE history
+                     SET category = COALESCE(?1, category),
+                         content_type = ?2,
+                         is_sensitive = ?3
+                     WHERE id = ?4",
+                    params![primary_category, content_type, is_sensitive, id],
+                )?;
+            } else {
+                tx.execute(
+                    "UPDATE history
+                     SET created_at = CURRENT_TIMESTAMP,
+                         category = COALESCE(?1, category),
+                         content_type = ?2,
+                         is_sensitive = ?3
+                     WHERE id = ?4",
+                    params![primary_category, content_type, is_sensitive, id],
+                )?;
+            }
             id
         } else {
             tx.execute(

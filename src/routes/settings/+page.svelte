@@ -86,6 +86,23 @@
     } catch (e) { showToast("Failed: " + e, "error"); }
   }
 
+  // ── History: keep group order on select ──────────────
+  // When on, re-selecting a clip that belongs to a user group does not bump
+  // it to the top (see insert_item_with_groups in db.rs). Default off.
+  let keepGroupOrder = $state(false);
+  async function loadKeepGroupOrder() {
+    try {
+      const v = (await invoke("get_setting", { key: "keep_group_order" })) as string | null;
+      keepGroupOrder = v === "1";
+    } catch { /* default off */ }
+  }
+  async function toggleKeepGroupOrder() {
+    keepGroupOrder = !keepGroupOrder;
+    try {
+      await invoke("set_setting", { key: "keep_group_order", value: keepGroupOrder ? "1" : "0" });
+    } catch { showToast("Failed to save setting", "error"); }
+  }
+
   // ── Global shortcuts (user-rebindable) ─────────────────
   let customShortcuts = $state<Record<string, string>>({});
   let capturingAction = $state<string | null>(null);
@@ -128,7 +145,7 @@
     currentTheme = getStoredTheme();
     (async () => {
       try { currentPlatform = await platform(); } catch { /* keep default */ }
-      await Promise.all([loadAutoMask(), loadSkipConcealed(), loadRetention(), loadShortcuts()]);
+      await Promise.all([loadAutoMask(), loadSkipConcealed(), loadRetention(), loadKeepGroupOrder(), loadShortcuts()]);
     })();
     window.addEventListener("keydown", handleKeydown);
     return () => window.removeEventListener("keydown", handleKeydown);
@@ -234,6 +251,21 @@
             {#if retentionMode === "reboot"}<span class="text-fg/60">On reboot</span> clears all ungrouped &amp; unpinned items every time your computer restarts.{:else}History is kept across restarts; older ungrouped items are cleared per the limits above.{/if}
             Pinned items and items in your groups are always kept.
           </p>
+        </div>
+        <div class="flex items-start justify-between gap-4 p-3.5 bg-surface rounded-xl border border-overlay/[0.08]">
+          <div class="min-w-0">
+            <div class="text-[13px] font-medium text-fg/80">Keep order in groups when selecting</div>
+            <p class="text-[11px] text-fg/45 mt-0.5 leading-relaxed">When on, selecting (copying or pasting) a clip that belongs to a group won't move it to the top — it stays where it is. Only applies to grouped clips; everything else still moves up as usual.</p>
+          </div>
+          <button
+            role="switch"
+            aria-checked={keepGroupOrder}
+            aria-label="Toggle keep order in groups"
+            onclick={toggleKeepGroupOrder}
+            class="relative shrink-0 mt-0.5 h-[22px] w-[38px] rounded-full transition-colors {keepGroupOrder ? 'bg-[#FF8A3D]' : 'bg-overlay/[0.18]'}"
+          >
+            <span class="absolute top-[2px] left-[2px] h-[18px] w-[18px] rounded-full bg-white shadow transition-transform {keepGroupOrder ? 'translate-x-[16px]' : ''}"></span>
+          </button>
         </div>
       </section>
 
